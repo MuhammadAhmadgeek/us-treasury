@@ -1,57 +1,38 @@
-# US Treasury Interest Rate Direction Predictor
+# US Treasury interest rate direction
 
-![Python](https://img.shields.io/badge/Python-3.11-blue?style=for-the-badge)
-![FastAPI](https://img.shields.io/badge/FastAPI-REST-009688?style=for-the-badge)
-![scikit-learn](https://img.shields.io/badge/scikit--learn-ML-F7931E?style=for-the-badge)
-![ROC-AUC](https://img.shields.io/badge/ROC--AUC-0.843-brightgreen?style=for-the-badge)
+A FastAPI service that predicts whether the average interest rate on US government debt will rise next month. It uses logistic regression on public data from the Treasury's Fiscal Data API.
 
-## Project Overview
-An end-to-end quantitative machine learning system that predicts the monthly direction of US Treasury interest rates—whether total government borrowing costs will rise or fall. The system consumes real Federal government data via the US Treasury Fiscal Data API and is deployed as a production-grade FastAPI REST service. The architecture mirrors predictive signals utilized by institutional fixed income desks and macro hedge funds.
+## Results
 
-## Model Performance (Walk-Forward Validated)
-The Logistic Regression model was rigorously validated across **65 unseen months** covering two distinct market regimes (COVID recovery/Peak Rates and the Fed Rate Cut Cycle). The model was never tested on data it had seen during training.
+The model was trained on past months and tested on later ones, over two periods.
 
-| Metric | Score | Note |
-| --- | --- | --- |
-| **ROC-AUC** | `0.843` | Correctly discriminates rate-rising vs. rate-falling months 84.3% of the time. |
-| **Recall** | `87.5%` | Caught nearly 9 out of 10 actual rate increases (100% recall during the Fed cut cycle). |
-| **F1 Score** | `0.801` | Excellent balance of precision and recall for financial time-series. |
-| **Precision** | `76.0%` | High confidence when a rising rate signal is generated. |
-| **Accuracy** | `71.0%` | Overall direction accuracy across highly volatile macroeconomic regimes. |
+| Test period | Months | ROC-AUC | Accuracy | Precision | Recall |
+|---|---|---|---|---|---|
+| Jan 2021 to Jun 2023 | 30 | 0.845 | 0.733 | 0.833 | 0.750 |
+| Jul 2023 to May 2026 | 35 | 0.841 | 0.686 | 0.686 | 1.000 |
+| Average | | 0.843 | 0.710 | 0.760 | 0.875 |
 
-> **Strategic Note**: The model utilizes a custom-tuned classification threshold of **0.15** (down from 0.50) to maximize recall. In financial signal applications, the opportunity cost of missing a rate move (false negative) outweighs acting on a false signal (false positive). 
+The ROC-AUC shows that the model ranks months well. The yes/no predictions are weaker. At the 0.15 threshold, the model predicted an increase for all 35 months of the second period, so its recall there is perfect and its accuracy only matches the share of months that rose. The threshold needs to be chosen on separate validation data.
 
-## Data Pipeline & Feature Engineering
-- **Data Source**: US Treasury Fiscal Data API.
-- **Collection**: 2,000 monthly records (2016–2026) collected via an async Python scraper utilizing `httpx` and semaphore-controlled concurrency.
-- **Features (35 Total)**:
-  - **Yield Curve Spread**: Bonds minus T-Bills (primary recession/growth signal).
-  - **Inflation Premium**: Notes minus TIPS (market-implied breakeven inflation).
-  - **Rate Momentum**: 1-month and 3-month rate changes.
-  - **Volatility**: 3-month rolling standard deviations.
-  - **Lag & Temporal Features**: Moving averages and historic memory to remove noise and capture seasonal trends.
+With 65 test months in total, all of these figures carry wide uncertainty.
 
-## Production Architecture
-- **FastAPI Backend**: Dockerized REST API delivering sub-100ms inference on live requests.
-- **Automated Trading Consultant**: A built-in layer that automatically translates raw model probabilities and risk flags into plain-English, actionable trading advice for end-users.
-- **Dual-Market Support**: Architecture designed to simultaneously support US Treasury and Pakistan KIBOR predictive models.
+## Data and features
 
-## Key Technical Decisions
-1. **Strict Temporal Integrity**: Utilized manual date-based walk-forward validation instead of random k-fold cross-validation to completely eliminate look-ahead bias and respect time causality.
-2. **Leakage Prevention**: Enforced strict scaler discipline (`fit_transform` on train only, `transform` on test) and removed target variables from feature sets prior to engineering.
-3. **Bias-Variance Optimization**: Logistic Regression with L2 regularization empirically outperformed complex ensemble methods (Random Forest, XGBoost) by preventing overfitting on a structured, low-sample macroeconomic dataset.
+- 2,000 records covering 120 months, June 2016 to May 2026, collected with an async `httpx` scraper.
+- 37 features per month: rates by security type, the gap between bond and bill rates, the gap between note and TIPS rates, 1- and 3-month changes, rolling averages and volatility, and lags of up to 3 months.
+- Scaling is fitted on the training months only.
 
-## Setup & Local Deployment
-Ensure Docker is installed on your system.
-```bash
-# Clone the repository
-git clone <your-repo-url>
-cd backend
+The model is logistic regression with an elastic-net penalty and balanced class weights.
 
-# Build the Docker image
-docker build -t treasury-predictor .
+## Run it
 
-# Run the container
-docker run -d -p 8000:8000 treasury-predictor
 ```
-The API will be available at `http://localhost:8000`. You can test the endpoints via the auto-generated Swagger UI at `http://localhost:8000/docs`.
+git clone https://github.com/MuhammadAhmadgeek/us-treasury.git
+cd us-treasury
+docker build -t treasury-predictor .
+docker run -p 8000:8000 treasury-predictor
+```
+
+Open `http://localhost:8000/docs` to try the `/predict` endpoint.
+
+This is a learning project, not financial advice.
